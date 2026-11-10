@@ -159,14 +159,15 @@ class WujiController:
         feed_forward: bool | None = None,
         disabled_joints=(),
     ) -> None:
-        if not 0.0 <= effort_limit <= MAX_EFFORT_LIMIT:
-            raise ValueError(f"effort_limit must be within [0, {MAX_EFFORT_LIMIT}] A")
+        limits = np.asarray(effort_limit, dtype=float)   # one value for every joint, or one per joint
+        if limits.shape not in ((), (DOF,)) or not np.all((0.0 <= limits) & (limits <= MAX_EFFORT_LIMIT)):
+            raise ValueError(f"effort_limit must be a number or {DOF} numbers, each within [0, {MAX_EFFORT_LIMIT}] A")
         if not 100.0 <= rate_hz <= 1000.0:
             raise ValueError("rate_hz must be within [100, 1000]")
         self._hand_arg = hand
         self._kp = _as_vector(kp, "kp", nonnegative=True)
         self._kd = _as_vector(kd, "kd", nonnegative=True)
-        self.effort_limit = float(effort_limit)
+        self.effort_limit = float(limits) if limits.shape == () else _as_vector(limits, "effort_limit")
         self.friction = friction
         # Commanded speed (rad/s) at which the friction feedforward reaches
         # about 76% of its value (tanh(1)); it is zero when the target is still.
@@ -326,7 +327,8 @@ class WujiController:
         if None in saved[0] or None in saved[1]:
             raise RuntimeError("cannot read the current gains of every joint")
         self._saved_gains = saved
-        self.hand.effort_limit().set(self.effort_limit)
+        self.hand.effort_limit().set(self.effort_limit if np.isscalar(self.effort_limit)
+                                     else self.effort_limit.tolist())
         gains = (self._kp, self._kd) if self._mode == "impedance" else (np.zeros(DOF),) * 2
         self._push_gains(*gains)
         limits, readback = self.hand.effort_limit().get(), self.hand.mit_params().get()
